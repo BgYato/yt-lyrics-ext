@@ -15,6 +15,9 @@
     <button id="toggle-edit" class="icon-btn" type="button" hidden title="Corregir búsqueda" aria-label="Corregir búsqueda">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
     </button>
+    <button id="toggle-settings" class="icon-btn" type="button" title="Ajustes de lectura y karaoke" aria-label="Ajustes" aria-expanded="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21v-7"/><path d="M4 10V3"/><path d="M12 21v-9"/><path d="M12 8V3"/><path d="M20 21v-5"/><path d="M20 12V3"/><path d="M2 14h4"/><path d="M10 8h4"/><path d="M18 16h4"/></svg>
+    </button>
   </header>
 
   <form id="edit-form" hidden>
@@ -31,6 +34,60 @@
       <button type="button" id="forget" class="btn ghost" hidden title="Volver a la detección automática para este video">Olvidar corrección</button>
     </div>
   </form>
+
+  <section id="settings" class="drawer" hidden aria-label="Ajustes">
+    <h2>Lectura</h2>
+    <div class="setting">
+      <span>Tamaño</span>
+      <div class="seg" data-setting="fontScale">
+        <button type="button" data-value="0.85" title="Pequeño"><span style="font-size:11px">A</span></button>
+        <button type="button" data-value="1" title="Normal"><span style="font-size:13px">A</span></button>
+        <button type="button" data-value="1.2" title="Grande"><span style="font-size:15px">A</span></button>
+        <button type="button" data-value="1.4" title="Muy grande"><span style="font-size:17px">A</span></button>
+      </div>
+    </div>
+    <div class="setting">
+      <span>Alineación</span>
+      <div class="seg" data-setting="align">
+        <button type="button" data-value="left">Izquierda</button>
+        <button type="button" data-value="center">Centro</button>
+      </div>
+    </div>
+    <div class="setting">
+      <span>Tema</span>
+      <div class="seg" data-setting="theme">
+        <button type="button" data-value="dark">Oscuro</button>
+        <button type="button" data-value="light">Claro</button>
+        <button type="button" data-value="auto">Sistema</button>
+      </div>
+    </div>
+
+    <h2>Karaoke sobre el video</h2>
+    <div class="setting">
+      <span>Mostrar en el video</span>
+      <button type="button" class="switch" role="switch" data-setting="overlay" aria-label="Mostrar la letra sobre el video"></button>
+    </div>
+    <div class="setting overlay-opt">
+      <span>Tamaño</span>
+      <div class="seg" data-setting="overlaySize">
+        <button type="button" data-value="s">S</button>
+        <button type="button" data-value="m">M</button>
+        <button type="button" data-value="l">L</button>
+      </div>
+    </div>
+    <div class="setting overlay-opt">
+      <span>Posición</span>
+      <div class="seg" data-setting="overlayPos">
+        <button type="button" data-value="bottom">Abajo</button>
+        <button type="button" data-value="top">Arriba</button>
+      </div>
+    </div>
+    <div class="setting overlay-opt">
+      <span>Línea siguiente</span>
+      <button type="button" class="switch" role="switch" data-setting="overlayNext" aria-label="Mostrar la línea siguiente"></button>
+    </div>
+    <p class="hint">El karaoke solo aparece con letras sincronizadas y funciona aunque cierres este panel.</p>
+  </section>
 
   <div id="toolbar" hidden>
     <label class="field" id="version-field">
@@ -58,6 +115,15 @@
       <div class="select-wrap compact" id="lang-wrap">
         <select id="lang" title="Idioma de la traducción" aria-label="Idioma de la traducción"></select>
       </div>
+      <div class="actions">
+        <button id="karaoke" class="icon-btn" type="button" aria-pressed="false" aria-label="Karaoke sobre el video">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M6 14h8"/><path d="M6 10h12"/><path d="M8 21h8"/></svg>
+        </button>
+        <button id="copy" class="icon-btn" type="button" title="Copiar la letra" aria-label="Copiar la letra">
+          <svg class="i-copy" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+          <svg class="i-done" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
+        </button>
+      </div>
     </div>
 
     <div id="tr-status" class="tr-status" hidden></div>
@@ -76,6 +142,7 @@
     </a>
   </footer>
 
+  <script src="shared.js"></script>
   <script src="sidepanel.js"></script>
 </body>
 </html>

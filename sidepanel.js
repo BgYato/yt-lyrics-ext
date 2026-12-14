@@ -1,16 +1,18 @@
 // Panel lateral: se conecta a la pestaña activa, pide la letra al service
-// worker, la sincroniza con el video, recuerda las preferencias de cada video
-// y traduce la letra línea por línea.
+// worker, la sincroniza con el video, recuerda las preferencias de cada video,
+// traduce la letra y controla los ajustes de lectura y el karaoke.
 
 const $ = (id) => document.getElementById(id);
 const el = {
   title: $('track-title'),
   artist: $('track-artist'),
   toggleEdit: $('toggle-edit'),
+  toggleSettings: $('toggle-settings'),
   form: $('edit-form'),
   inArtist: $('in-artist'),
   inTitle: $('in-title'),
   forget: $('forget'),
+  settingsPanel: $('settings'),
   toolbar: $('toolbar'),
   version: $('version'),
   versionField: $('version-field'),
@@ -19,6 +21,8 @@ const el = {
   translate: $('translate'),
   lang: $('lang'),
   langWrap: $('lang-wrap'),
+  karaoke: $('karaoke'),
+  copy: $('copy'),
   offset: $('offset'),
   offMinus: $('off-minus'),
   offPlus: $('off-plus'),
@@ -59,40 +63,26 @@ let offset = 0; // segundos que se suman al tiempo del video
 let lastTime = 0;
 let userScrollUntil = 0;
 let pendingSearch = null;
-let settings = { translate: false, lang: defaultLang() };
+let settings = { ...YTL.DEFAULT_SETTINGS };
 
 // ---------- Almacenamiento ----------
 
-function videoKey(t) {
-  return 'vid:' + (t.videoId || `${t.rawArtist}|${t.rawTitle}`.toLowerCase());
-}
-
 async function loadPref(t) {
-  const key = videoKey(t);
+  const key = YTL.videoKey(t);
   return (await chrome.storage.local.get(key))[key] || {};
 }
 
 function savePref() {
-  if (!track) return;
-  const key = videoKey(track);
+  if (!track) return Promise.resolve();
+  const key = YTL.videoKey(track);
   const clean = Object.fromEntries(Object.entries(pref).filter(([, v]) => v != null && v !== ''));
   return Object.keys(clean).length
     ? chrome.storage.local.set({ [key]: { ...clean, at: Date.now() } })
     : chrome.storage.local.remove(key);
 }
 
-async function loadSettings() {
-  const s = (await chrome.storage.local.get('settings')).settings;
-  if (s) settings = { ...settings, ...s };
-}
-
 function saveSettings() {
   return chrome.storage.local.set({ settings });
-}
-
-function defaultLang() {
-  const l = (navigator.language || 'es').split('-')[0];
-  return l in LANGUAGES ? l : 'es';
 }
 
 // ---------- Conexión con la pestaña ----------
@@ -167,7 +157,7 @@ async function onTrack(t) {
   if (id !== reqId) return;
 
   el.toggleEdit.hidden = false;
-  const query = currentQuery();
+  const query = pref.title ? { artist: pref.artist || '', title: pref.title } : t;
   setHeader(query.title, query.artist);
   el.inArtist.value = query.artist;
   el.inTitle.value = query.title;
@@ -176,24 +166,17 @@ async function onTrack(t) {
   // Si aún no hay duración (o hay un anuncio), espera un poco: ayuda a
   // elegir la versión correcta de la letra.
   if (t.duration) {
-    search(query);
+    search();
   } else {
     showStatus('Buscando letra…');
     pendingSearch = setTimeout(runPendingSearch, 1500);
   }
 }
 
-// Corrección manual guardada para este video, o lo detectado en la página.
-function currentQuery() {
-  return pref.title
-    ? { artist: pref.artist || '', title: pref.title }
-    : { artist: track.artist, title: track.title };
-}
-
 function runPendingSearch() {
   clearTimeout(pendingSearch);
   pendingSearch = null;
-  if (track) search(currentQuery());
+  if (track) search();
 }
 
 function sameTrack(a, b) {
@@ -204,82 +187,74 @@ function ask(msg) {
   return chrome.runtime.sendMessage(msg).catch((err) => ({ ok: false, error: String(err?.message || err) }));
 }
 
-async function search({ artist, title }) {
+// Busca la letra del video actual aplicando sus preferencias guardadas
+// (la lógica vive en el service worker y la comparte el karaoke).
+async function search() {
   const id = ++reqId;
   showStatus('Buscando letra…');
-  const resp = await ask({
-    type: 'fetchLyrics',
-    track: { artist, title, duration: track?.duration || null },
-  });
+  const resp = await ask({ type: 'resolve', track });
   if (id !== reqId) return; // llegó otra canción mientras tanto
 
   if (!resp?.ok) {
     showStatus(`Error al buscar la letra: ${resp?.error || 'desconocido'}`);
     return;
   }
-  if (!resp.result) {
+
+  const { query, chosen } = resp.result;
+  if (!chosen) {
     result = null;
     showStatus(
-      `No encontré la letra de “${title}”${artist ? ` de ${artist}` : ''}.\n\nCorrige el artista o la canción con el botón ✎.`
+      `No encontré la letra de “${query.title}”${query.artist ? ` de ${query.artist}` : ''}.\n\nCorrige el artista o la canción con el botón ✎.`
     );
-    setFormOpen(true);
+    setDrawer('edit');
     return;
   }
 
-  result = resp.result;
-  let chosen = result.best;
-
-  // Versión elegida antes para este video.
-  if (pref.lyricsId && pref.lyricsId !== chosen.id) {
-    const alt = result.alternatives.find((a) => a.id === pref.lyricsId);
-    if (alt) {
-      chosen = alt;
-    } else {
-      const byId = await ask({ type: 'getById', id: pref.lyricsId });
-      if (id !== reqId) return;
-      if (byId?.ok && byId.result) {
-        chosen = byId.result;
-        result.alternatives = [chosen, ...result.alternatives];
-      }
-    }
-  }
-
+  result = resp.result.result;
   renderVersions();
-  showLyrics(chosen);
+  showLyrics(chosen, resp.result.offset);
 }
 
-el.form.addEventListener('submit', (e) => {
+el.form.addEventListener('submit', async (e) => {
   e.preventDefault();
   const artist = el.inArtist.value.trim();
   const title = el.inTitle.value.trim();
   if (!title || !track) return;
   // Se recuerda la corrección para este video (y se descarta la versión elegida).
   pref = { artist, title };
-  savePref();
+  await savePref();
   el.forget.hidden = false;
   setHeader(title, artist);
-  search({ artist, title });
+  search();
 });
 
-el.forget.addEventListener('click', () => {
+el.forget.addEventListener('click', async () => {
   if (!track) return;
   pref = {};
-  savePref();
+  await savePref();
   el.forget.hidden = true;
   el.inArtist.value = track.artist;
   el.inTitle.value = track.title;
   setHeader(track.title, track.artist);
-  search(currentQuery());
+  search();
 });
 
-function setFormOpen(open) {
-  el.form.hidden = !open;
-  el.toggleEdit.setAttribute('aria-expanded', String(open));
+// ---------- Cajones (corrección y ajustes) ----------
+
+function setDrawer(name) {
+  el.form.hidden = name !== 'edit';
+  el.settingsPanel.hidden = name !== 'settings';
+  el.toggleEdit.setAttribute('aria-expanded', String(name === 'edit'));
+  el.toggleSettings.setAttribute('aria-expanded', String(name === 'settings'));
 }
 
 el.toggleEdit.addEventListener('click', () => {
-  setFormOpen(el.form.hidden);
+  setDrawer(el.form.hidden ? 'edit' : null);
   if (!el.form.hidden) el.inTitle.focus();
+});
+
+el.toggleSettings.addEventListener('click', () => {
+  setDrawer(el.settingsPanel.hidden ? 'settings' : null);
 });
 
 // ---------- Versiones ----------
@@ -310,21 +285,10 @@ el.version.addEventListener('change', () => {
   if (!alt) return;
   pref.lyricsId = alt.id === result.best.id && !pref.title ? null : alt.id;
   savePref();
-  showLyrics(alt);
+  showLyrics(alt, pref.offsetLyricsId === alt.id ? pref.offset || 0 : 0);
 });
 
 // ---------- Render ----------
-
-function parseLRC(lrc) {
-  const out = [];
-  for (const raw of lrc.split(/\r?\n/)) {
-    const tags = [...raw.matchAll(/\[(\d+):(\d+(?:\.\d+)?)\]/g)];
-    if (!tags.length) continue;
-    const text = raw.replace(/\[[^\]]*\]/g, '').trim();
-    for (const m of tags) out.push({ t: Number(m[1]) * 60 + Number(m[2]), text });
-  }
-  return out.sort((a, b) => a.t - b.t);
-}
 
 function makeLine(text) {
   const node = document.createElement('p');
@@ -338,18 +302,17 @@ function makeLine(text) {
   return node;
 }
 
-function showLyrics(data) {
+function showLyrics(data, initialOffset = 0) {
   current = data;
   el.version.value = String(data.id);
   setHeader(data.title, data.artist);
-  setFormOpen(false);
+  setDrawer(el.settingsPanel.hidden ? null : 'settings');
   el.lyrics.replaceChildren();
   lines = [];
   lineNodes = [];
   activeIdx = -1;
 
-  // Desfase guardado para esta combinación de video y letra.
-  offset = pref.offsetLyricsId === data.id ? pref.offset || 0 : 0;
+  offset = initialOffset;
   updateOffset();
 
   if (data.instrumental && !data.synced && !data.plain) {
@@ -360,7 +323,7 @@ function showLyrics(data) {
 
   if (data.synced) {
     el.lyrics.className = 'lyrics synced';
-    for (const line of parseLRC(data.synced)) {
+    for (const line of YTL.parseLRC(data.synced)) {
       const node = makeLine(line.text);
       node.addEventListener('click', () => {
         port?.postMessage({ type: 'seek', time: Math.max(0, line.t - offset) });
@@ -388,21 +351,8 @@ function showLyrics(data) {
 function onTime(time) {
   lastTime = time;
   if (!lines.length) return;
-  const t = time + offset;
 
-  // Última línea cuyo tiempo ya pasó (búsqueda binaria).
-  let lo = 0;
-  let hi = lines.length - 1;
-  let idx = -1;
-  while (lo <= hi) {
-    const mid = (lo + hi) >> 1;
-    if (lines[mid].t <= t) {
-      idx = mid;
-      lo = mid + 1;
-    } else {
-      hi = mid - 1;
-    }
-  }
+  const idx = YTL.lineIndexAt(lines, time + offset);
   if (idx === activeIdx) return;
 
   lines.forEach((l, i) => {
@@ -411,14 +361,16 @@ function onTime(time) {
   });
   activeIdx = idx;
 
-  if (idx >= 0 && Date.now() > userScrollUntil) {
-    // Centra la línea solo dentro del área de la letra (scrollIntoView movería toda la página).
-    const node = lines[idx].node;
-    el.lyrics.scrollTo({
-      top: node.offsetTop - el.lyrics.clientHeight / 2 + node.offsetHeight / 2,
-      behavior: 'smooth',
-    });
-  }
+  if (idx >= 0 && Date.now() > userScrollUntil) scrollToLine(lines[idx].node);
+}
+
+// Centra la línea solo dentro del área de la letra (scrollIntoView movería
+// todo el panel).
+function scrollToLine(node, behavior = 'smooth') {
+  el.lyrics.scrollTo({
+    top: node.offsetTop - el.lyrics.clientHeight / 2 + node.offsetHeight / 2,
+    behavior,
+  });
 }
 
 // Si el usuario hace scroll manual, se pausa el auto-scroll unos segundos.
@@ -447,6 +399,35 @@ function changeOffset(delta) {
 el.offMinus.addEventListener('click', () => changeOffset(-0.5));
 el.offPlus.addEventListener('click', () => changeOffset(0.5));
 
+// ---------- Copiar letra ----------
+
+el.copy.addEventListener('click', async () => {
+  if (!lineNodes.length) return;
+  const header = current ? `${current.title} — ${current.artist}\n\n` : '';
+  const body = lineNodes
+    .map(({ text, trNode }) => (trNode.textContent ? `${text}\n${trNode.textContent}` : text))
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  try {
+    await navigator.clipboard.writeText(header + body + '\n');
+    flash(el.copy, 'Letra copiada');
+  } catch {
+    flash(el.copy, 'No se pudo copiar', true);
+  }
+});
+
+function flash(button, label, isError = false) {
+  const prev = button.title;
+  button.classList.add(isError ? 'error' : 'done');
+  button.title = label;
+  clearTimeout(button._t);
+  button._t = setTimeout(() => {
+    button.classList.remove('done', 'error');
+    button.title = prev;
+  }, 1600);
+}
+
 // ---------- Traducción ----------
 // Primero intenta el traductor integrado de Chrome (en el equipo, sin límites);
 // si no está disponible, usa MyMemory a través del service worker.
@@ -461,15 +442,10 @@ for (const [code, name] of Object.entries(LANGUAGES)) {
   el.lang.append(opt);
 }
 
-function updateTranslateUI() {
-  el.translate.setAttribute('aria-pressed', String(settings.translate));
-  el.lang.value = settings.lang;
-  el.langWrap.hidden = !settings.translate;
-}
-
 el.translate.addEventListener('click', () => {
   settings.translate = !settings.translate;
   saveSettings();
+  applySettings();
   applyTranslation();
 });
 
@@ -499,7 +475,6 @@ function fillTranslations(map) {
 
 async function applyTranslation() {
   const id = ++trId;
-  updateTranslateUI();
   fillTranslations({});
   setTrStatus('');
   setEngine('');
@@ -509,7 +484,7 @@ async function applyTranslation() {
   const texts = [...new Set(lineNodes.map((l) => l.text).filter(Boolean))];
   if (!texts.length) return;
 
-  const key = `tr:${current.id}:${target}`;
+  const key = YTL.translationKey(current.id, target);
   const cached = (await chrome.storage.local.get(key))[key];
   if (id !== trId) return;
 
@@ -525,6 +500,7 @@ async function applyTranslation() {
       return;
     }
     if (id !== trId) return;
+    // El karaoke lee esta caché para mostrar la traducción sobre el video.
     await chrome.storage.local.set({ [key]: res });
   }
 
@@ -586,6 +562,70 @@ async function translateRemote(texts, target) {
   return { same: false, map, engine: 'MyMemory' };
 }
 
+// ---------- Ajustes (lectura y karaoke) ----------
+// Controles declarativos: <div class="seg" data-setting="clave"> con botones
+// data-value, y <button class="switch" data-setting="clave">.
+
+function parseValue(key, raw) {
+  return typeof YTL.DEFAULT_SETTINGS[key] === 'number' ? Number(raw) : raw;
+}
+
+for (const seg of document.querySelectorAll('.seg[data-setting]')) {
+  seg.addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-value]');
+    if (!btn) return;
+    settings[seg.dataset.setting] = parseValue(seg.dataset.setting, btn.dataset.value);
+    saveSettings();
+    applySettings();
+  });
+}
+
+for (const sw of document.querySelectorAll('.switch[data-setting]')) {
+  sw.addEventListener('click', () => {
+    settings[sw.dataset.setting] = !settings[sw.dataset.setting];
+    saveSettings();
+    applySettings();
+  });
+}
+
+el.karaoke.addEventListener('click', () => {
+  settings.overlay = !settings.overlay;
+  saveSettings();
+  applySettings();
+});
+
+const darkQuery = matchMedia('(prefers-color-scheme: dark)');
+darkQuery.addEventListener('change', () => applySettings());
+
+function applySettings() {
+  // Reflejo en los controles
+  for (const seg of document.querySelectorAll('.seg[data-setting]')) {
+    const value = String(settings[seg.dataset.setting]);
+    for (const btn of seg.querySelectorAll('button[data-value]')) {
+      btn.setAttribute('aria-pressed', String(btn.dataset.value === value));
+    }
+  }
+  for (const sw of document.querySelectorAll('.switch[data-setting]')) {
+    sw.setAttribute('aria-checked', String(Boolean(settings[sw.dataset.setting])));
+  }
+  el.translate.setAttribute('aria-pressed', String(settings.translate));
+  el.karaoke.setAttribute('aria-pressed', String(settings.overlay));
+  el.karaoke.title = settings.overlay ? 'Ocultar la letra sobre el video' : 'Mostrar la letra sobre el video (karaoke)';
+  el.lang.value = settings.lang;
+  el.langWrap.hidden = !settings.translate;
+  document.querySelectorAll('.overlay-opt').forEach((n) => n.classList.toggle('disabled', !settings.overlay));
+
+  // Lectura
+  const theme = settings.theme === 'auto' ? (darkQuery.matches ? 'dark' : 'light') : settings.theme;
+  document.documentElement.dataset.theme = theme;
+  document.documentElement.style.setProperty('--scale', settings.fontScale);
+  el.lyrics.dataset.align = settings.align;
+
+  // Mantiene centrada la línea actual si cambió el tamaño
+  const active = lines[activeIdx]?.node;
+  if (active) scrollToLine(active, 'instant');
+}
+
 // ---------- Utilidades de UI ----------
 
 function setBadge(synced) {
@@ -593,7 +633,7 @@ function setBadge(synced) {
   el.badgeText.textContent = synced ? 'Sincronizada' : 'Solo texto';
   el.badge.title = synced
     ? 'La letra avanza con el video. Haz clic en una línea para saltar a ese momento.'
-    : 'Esta versión no tiene tiempos: se muestra como texto.';
+    : 'Esta versión no tiene tiempos: se muestra como texto y no aparece en el karaoke.';
 }
 
 function setHeader(title, artist) {
@@ -621,7 +661,7 @@ function showNoVideo() {
   clearTimeout(pendingSearch);
   pendingSearch = null;
   setHeader('', '');
-  setFormOpen(false);
+  setDrawer(el.settingsPanel.hidden ? null : 'settings');
   el.toggleEdit.hidden = true;
   el.forget.hidden = true;
   showStatus(NO_VIDEO_MSG);
@@ -629,7 +669,8 @@ function showNoVideo() {
 
 el.appVersion.textContent = 'v' + chrome.runtime.getManifest().version;
 
-loadSettings().then(() => {
-  updateTranslateUI();
+YTL.loadSettings().then((s) => {
+  settings = s;
+  applySettings();
   attachToActiveTab();
 });

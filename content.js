@@ -107,7 +107,9 @@
   }
 
   function onTime() {
-    if (!ports.size || !video) return;
+    if (!video) return;
+    YTLKaraoke.onTime(video.currentTime, isAd());
+    if (!ports.size) return;
     broadcast({ type: 'time', time: video.currentTime, ad: isAd(), paused: video.paused });
   }
 
@@ -143,12 +145,14 @@
       currentTrack = track;
       if (track) track.duration = currentDuration();
       broadcast({ type: 'track', track });
+      YTLKaraoke.onTrack(track);
     } else if (currentTrack && !currentTrack.duration) {
       // La duración puede no estar lista al detectar la canción (o había un anuncio).
       const d = currentDuration();
       if (d) {
         currentTrack.duration = d;
         broadcast({ type: 'duration', duration: d });
+        YTLKaraoke.onDuration();
       }
     }
   }

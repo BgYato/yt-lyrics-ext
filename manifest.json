@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "YT Lyrics",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "homepage_url": "https://github.com/BgYato/yt-lyrics-ext",
   "description": "Muestra la letra (sincronizada cuando existe) de la canción que suena en YouTube y YouTube Music.",
   "permissions": ["sidePanel", "storage"],
@@ -30,7 +30,7 @@
   "content_scripts": [
     {
       "matches": ["https://www.youtube.com/*", "https://music.youtube.com/*"],
-      "js": ["content.js"],
+      "js": ["shared.js", "karaoke.js", "content.js"],
       "run_at": "document_idle"
     }
   ]

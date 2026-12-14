@@ -1,5 +1,8 @@
-// Service worker: busca letras en LRCLIB (con caché) y traduce con MyMemory
-// cuando el navegador no tiene traductor integrado.
+// Service worker: busca letras en LRCLIB (con caché), aplica las preferencias
+// guardadas de cada video y traduce con MyMemory cuando el navegador no tiene
+// traductor integrado.
+
+importScripts('shared.js');
 
 const API = 'https://lrclib.net/api';
 const MYMEMORY = 'https://api.mymemory.translated.net/get';
@@ -18,6 +21,7 @@ chrome.runtime.onInstalled.addListener(async () => {
 });
 
 const handlers = {
+  resolve: (msg) => resolve(msg.track),
   fetchLyrics: (msg) => getLyrics(msg.track),
   getById: (msg) => getById(msg.id),
   translate: (msg) => translateRemote(msg.texts, msg.source, msg.target),
@@ -33,6 +37,38 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 });
 
 // ---------- Letras ----------
+
+// Letra para un video, teniendo en cuenta sus preferencias guardadas:
+// corrección manual de artista/canción, versión elegida y desfase.
+// Lo usan tanto el panel lateral como el karaoke sobre el video.
+async function resolve(track) {
+  const key = YTL.videoKey(track);
+  const pref = (await chrome.storage.local.get(key))[key] || {};
+  const query = pref.title
+    ? { artist: pref.artist || '', title: pref.title }
+    : { artist: track.artist || '', title: track.title || '' };
+
+  const result = await getLyrics({ ...query, duration: track.duration || null });
+  if (!result) return { query, result: null, chosen: null, offset: 0 };
+
+  let chosen = result.best;
+  if (pref.lyricsId && pref.lyricsId !== chosen.id) {
+    const alt = result.alternatives.find((a) => a.id === pref.lyricsId);
+    if (alt) {
+      chosen = alt;
+    } else {
+      // La versión elegida no está entre los resultados de esta búsqueda.
+      const byId = await getById(pref.lyricsId).catch(() => null);
+      if (byId) {
+        chosen = byId;
+        result.alternatives = [byId, ...result.alternatives];
+      }
+    }
+  }
+
+  const offset = pref.offsetLyricsId === chosen.id ? pref.offset || 0 : 0;
+  return { query, result, chosen, offset };
+}
 
 async function getLyrics({ artist = '', title = '', duration = null }) {
   artist = artist.trim();
