@@ -13,9 +13,12 @@ const el = {
   forget: $('forget'),
   toolbar: $('toolbar'),
   version: $('version'),
+  versionField: $('version-field'),
   badge: $('badge'),
+  badgeText: $('badge-text'),
   translate: $('translate'),
   lang: $('lang'),
+  langWrap: $('lang-wrap'),
   offset: $('offset'),
   offMinus: $('off-minus'),
   offPlus: $('off-plus'),
@@ -25,6 +28,7 @@ const el = {
   trEngine: $('tr-engine'),
   status: $('status'),
   lyrics: $('lyrics'),
+  appVersion: $('app-version'),
 };
 
 const NO_VIDEO_MSG =
@@ -162,6 +166,7 @@ async function onTrack(t) {
   pref = await loadPref(t);
   if (id !== reqId) return;
 
+  el.toggleEdit.hidden = false;
   const query = currentQuery();
   setHeader(query.title, query.artist);
   el.inArtist.value = query.artist;
@@ -217,7 +222,7 @@ async function search({ artist, title }) {
     showStatus(
       `No encontré la letra de “${title}”${artist ? ` de ${artist}` : ''}.\n\nCorrige el artista o la canción con el botón ✎.`
     );
-    el.form.hidden = false;
+    setFormOpen(true);
     return;
   }
 
@@ -267,8 +272,13 @@ el.forget.addEventListener('click', () => {
   search(currentQuery());
 });
 
+function setFormOpen(open) {
+  el.form.hidden = !open;
+  el.toggleEdit.setAttribute('aria-expanded', String(open));
+}
+
 el.toggleEdit.addEventListener('click', () => {
-  el.form.hidden = !el.form.hidden;
+  setFormOpen(el.form.hidden);
   if (!el.form.hidden) el.inTitle.focus();
 });
 
@@ -286,11 +296,13 @@ function renderVersions() {
   for (const a of alts) {
     const opt = document.createElement('option');
     opt.value = a.id;
-    const extra = [a.album, formatDuration(a.duration), a.synced ? '⏱ sincronizada' : 'texto'];
-    opt.textContent = `${a.artist} – ${a.title} (${extra.filter(Boolean).join(' · ')})`;
+    const best = result.best;
+    const other = a.title !== best.title || a.artist !== best.artist ? `${a.artist} – ${a.title} · ` : '';
+    const parts = [a.album || 'Sin álbum', formatDuration(a.duration), a.synced ? 'sincronizada' : 'solo texto'];
+    opt.textContent = other + parts.filter(Boolean).join(' · ');
     el.version.append(opt);
   }
-  el.version.hidden = alts.length < 2;
+  el.versionField.hidden = alts.length < 2;
 }
 
 el.version.addEventListener('change', () => {
@@ -330,7 +342,7 @@ function showLyrics(data) {
   current = data;
   el.version.value = String(data.id);
   setHeader(data.title, data.artist);
-  el.form.hidden = true;
+  setFormOpen(false);
   el.lyrics.replaceChildren();
   lines = [];
   lineNodes = [];
@@ -357,11 +369,11 @@ function showLyrics(data) {
       lines.push({ t: line.t, node });
       el.lyrics.append(node);
     }
-    el.badge.textContent = 'Sincronizada';
+    setBadge(true);
   } else {
     el.lyrics.className = 'lyrics plain';
     for (const text of data.plain.split(/\r?\n/)) el.lyrics.append(makeLine(text.trim()));
-    el.badge.textContent = 'Sin sincronizar';
+    setBadge(false);
   }
 
   el.status.hidden = true;
@@ -400,7 +412,12 @@ function onTime(time) {
   activeIdx = idx;
 
   if (idx >= 0 && Date.now() > userScrollUntil) {
-    lines[idx].node.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    // Centra la línea solo dentro del área de la letra (scrollIntoView movería toda la página).
+    const node = lines[idx].node;
+    el.lyrics.scrollTo({
+      top: node.offsetTop - el.lyrics.clientHeight / 2 + node.offsetHeight / 2,
+      behavior: 'smooth',
+    });
   }
 }
 
@@ -445,9 +462,9 @@ for (const [code, name] of Object.entries(LANGUAGES)) {
 }
 
 function updateTranslateUI() {
-  el.translate.classList.toggle('on', settings.translate);
+  el.translate.setAttribute('aria-pressed', String(settings.translate));
   el.lang.value = settings.lang;
-  el.lang.hidden = !settings.translate;
+  el.langWrap.hidden = !settings.translate;
 }
 
 el.translate.addEventListener('click', () => {
@@ -571,15 +588,22 @@ async function translateRemote(texts, target) {
 
 // ---------- Utilidades de UI ----------
 
+function setBadge(synced) {
+  el.badge.classList.toggle('synced', synced);
+  el.badgeText.textContent = synced ? 'Sincronizada' : 'Solo texto';
+  el.badge.title = synced
+    ? 'La letra avanza con el video. Haz clic en una línea para saltar a ese momento.'
+    : 'Esta versión no tiene tiempos: se muestra como texto.';
+}
+
 function setHeader(title, artist) {
-  el.title.textContent = title || '—';
+  el.title.textContent = title || 'YT Lyrics';
   el.title.title = title || '';
-  el.artist.textContent = artist || '';
+  el.artist.textContent = title ? artist || '' : 'Sin canción detectada';
 }
 
 function showStatus(text) {
   el.status.textContent = text;
-  el.status.style.whiteSpace = 'pre-line';
   el.status.hidden = false;
   el.lyrics.hidden = true;
   el.toolbar.hidden = true;
@@ -596,10 +620,14 @@ function showNoVideo() {
   reqId++;
   clearTimeout(pendingSearch);
   pendingSearch = null;
-  setHeader('—', '');
+  setHeader('', '');
+  setFormOpen(false);
+  el.toggleEdit.hidden = true;
   el.forget.hidden = true;
   showStatus(NO_VIDEO_MSG);
 }
+
+el.appVersion.textContent = 'v' + chrome.runtime.getManifest().version;
 
 loadSettings().then(() => {
   updateTranslateUI();
