@@ -2,7 +2,7 @@
 
 Extensión de navegador (Manifest V3) que muestra en el panel lateral la letra de la canción que suena en **YouTube** o **YouTube Music**. Si existe la versión sincronizada, la letra avanza con el video como en un karaoke.
 
-Las letras salen de [LRCLIB](https://lrclib.net), que es gratis y no necesita API key.
+Las letras salen de [LRCLIB](https://lrclib.net), que es gratis y no necesita API key. La traducción usa el traductor integrado de Chrome cuando está disponible y, si no, [MyMemory](https://mymemory.translated.net).
 
 ## Instalación (modo desarrollo)
 
@@ -16,18 +16,25 @@ Las letras salen de [LRCLIB](https://lrclib.net), que es gratis y no necesita AP
 ## Uso
 
 - **Clic en una línea**: el video salta a ese momento.
-- **✎**: corrige el artista o la canción si la detección automática falló.
-- **− / +**: ajusta el desfase de la letra sincronizada en pasos de 0,5 s.
+- **✎**: corrige el artista o la canción. La corrección **se recuerda para ese video**; con *Olvidar corrección* vuelve a la detección automática.
+- **Selector de versión**: LRCLIB suele tener varias versiones de la misma canción (álbum, en vivo, otra duración). La que elijas **se recuerda para ese video**.
+- **− / +**: ajusta el desfase de la letra sincronizada en pasos de 0,5 s. El desfase **se guarda para ese video y esa versión de la letra**.
+- **Traducir**: muestra la traducción debajo de cada línea en el idioma elegido. Si la letra ya está en ese idioma, lo indica. Las traducciones quedan en caché.
 - Si haces scroll a mano, el auto-scroll se pausa unos segundos.
+
+### Sobre la traducción
+
+1. **Traductor integrado de Chrome** (Chrome 138 o superior): funciona en el equipo y no tiene límites. La primera vez puede descargar el modelo de cada par de idiomas.
+2. **MyMemory** (respaldo para otros navegadores, o si el anterior no está disponible): es gratis, pero tiene una cuota diaria de unos 5.000 caracteres, lo que alcanza para varias canciones al día.
 
 ## Estructura
 
 | Archivo | Función |
 |---|---|
-| `manifest.json` | Permisos: `sidePanel`, `storage` y acceso a `lrclib.net` |
+| `manifest.json` | Permisos: `sidePanel`, `storage` y acceso a `lrclib.net` y `api.mymemory.translated.net` |
 | `content.js` | Detecta la canción (título y canal o `mediaSession`), limpia el título, envía el tiempo del video y maneja la navegación SPA de YouTube |
-| `background.js` | Consulta LRCLIB (`/get` → `/search` por campos → búsqueda libre), elige la versión por duración y guarda una caché en `chrome.storage` |
-| `sidepanel.*` | Interfaz: interpreta el formato LRC, resalta la línea actual y ofrece búsqueda manual y desfase |
+| `background.js` | Consulta LRCLIB (`/get` → `/search` por campos → búsqueda libre), elige la versión por duración, guarda una caché en `chrome.storage` y traduce con MyMemory como respaldo |
+| `sidepanel.*` | Interfaz: interpreta el formato LRC, resalta la línea actual, guarda las preferencias de cada video (corrección, versión, desfase) y muestra la traducción |
 | `icons/` | Íconos PNG |
 
 ## Cómo se identifica la canción

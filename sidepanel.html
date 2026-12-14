@@ -17,22 +17,34 @@
   <form id="edit-form" hidden>
     <input id="in-artist" placeholder="Artista" autocomplete="off">
     <input id="in-title" placeholder="Canción" autocomplete="off">
-    <button type="submit">Buscar</button>
+    <div class="form-actions">
+      <button type="submit">Buscar</button>
+      <button type="button" id="forget" class="secondary" hidden title="Volver a la detección automática para este video">Olvidar corrección</button>
+    </div>
   </form>
 
   <div id="toolbar" hidden>
-    <span class="badge" id="badge"></span>
-    <div class="offset">
-      <button id="off-minus" class="icon-btn" title="Retrasar la letra 0.5 s">−</button>
-      <span id="off-value" title="Desfase de sincronización">0.0 s</span>
-      <button id="off-plus" class="icon-btn" title="Adelantar la letra 0.5 s">+</button>
+    <select id="version" title="Otras versiones de la letra"></select>
+    <div class="row">
+      <span class="badge" id="badge"></span>
+      <button id="translate" class="chip" title="Mostrar traducción línea por línea">Traducir</button>
+      <select id="lang" class="chip" title="Idioma de la traducción"></select>
+      <div class="offset" id="offset">
+        <button id="off-minus" class="icon-btn" title="Retrasar la letra 0.5 s">−</button>
+        <span id="off-value" title="Desfase de sincronización (se guarda para este video)">0.0 s</span>
+        <button id="off-plus" class="icon-btn" title="Adelantar la letra 0.5 s">+</button>
+      </div>
     </div>
+    <div id="tr-status" class="tr-status" hidden></div>
   </div>
 
   <main id="status" class="status">Abre un video de YouTube para ver su letra.</main>
   <main id="lyrics" class="lyrics" hidden></main>
 
-  <footer>Letras de <a href="https://lrclib.net" target="_blank" rel="noopener">LRCLIB</a></footer>
+  <footer>
+    Letras de <a href="https://lrclib.net" target="_blank" rel="noopener">LRCLIB</a>
+    <span id="tr-credit" hidden> · Traducción: <span id="tr-engine"></span></span>
+  </footer>
 
   <script src="sidepanel.js"></script>
 </body>

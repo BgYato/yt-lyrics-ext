@@ -1,10 +1,10 @@
 {
   "manifest_version": 3,
   "name": "YT Lyrics",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Muestra la letra (sincronizada cuando existe) de la canción que suena en YouTube y YouTube Music.",
   "permissions": ["sidePanel", "storage"],
-  "host_permissions": ["https://lrclib.net/*"],
+  "host_permissions": ["https://lrclib.net/*", "https://api.mymemory.translated.net/*"],
   "background": {
     "service_worker": "background.js"
   },
