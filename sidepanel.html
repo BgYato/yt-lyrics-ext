@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>YT Lyrics</title>
+  <link rel="stylesheet" href="sidepanel.css">
+</head>
+<body>
+  <header>
+    <div class="track">
+      <div id="track-title" class="title">—</div>
+      <div id="track-artist" class="artist"></div>
+    </div>
+    <button id="toggle-edit" class="icon-btn" title="Corregir búsqueda">✎</button>
+  </header>
+
+  <form id="edit-form" hidden>
+    <input id="in-artist" placeholder="Artista" autocomplete="off">
+    <input id="in-title" placeholder="Canción" autocomplete="off">
+    <button type="submit">Buscar</button>
+  </form>
+
+  <div id="toolbar" hidden>
+    <span class="badge" id="badge"></span>
+    <div class="offset">
+      <button id="off-minus" class="icon-btn" title="Retrasar la letra 0.5 s">−</button>
+      <span id="off-value" title="Desfase de sincronización">0.0 s</span>
+      <button id="off-plus" class="icon-btn" title="Adelantar la letra 0.5 s">+</button>
+    </div>
+  </div>
+
+  <main id="status" class="status">Abre un video de YouTube para ver su letra.</main>
+  <main id="lyrics" class="lyrics" hidden></main>
+
+  <footer>Letras de <a href="https://lrclib.net" target="_blank" rel="noopener">LRCLIB</a></footer>
+
+  <script src="sidepanel.js"></script>
+</body>
+</html>
